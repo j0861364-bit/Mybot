@@ -1,5 +1,5 @@
-python-telegram-bot==21.4
-edge-tts
+python-telegram-bot==20.7
 requests
 deep-translator
+edge-tts
 imageio-ffmpeg
