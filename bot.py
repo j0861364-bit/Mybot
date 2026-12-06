@@ -1,4 +1,4 @@
-import os, requests, re, shutil, time
+import os, requests, re, shutil, time, threading, http.server, socketserver
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from deep_translator import GoogleTranslator
@@ -13,6 +13,13 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 PIXABAY_KEY = os.environ.get("PIXABAY_KEY")
 
 STOPWORDS = {"what","if","you","your","when","how","why","the","a","an","is","are","was","were","this","that","ek","kya","hai","jo"}
+
+def keep_alive():
+    port = int(os.environ.get("PORT", 10000))
+    handler = http.server.SimpleHTTPRequestHandler
+    socketserver.TCPServer.allow_reuse_address = True
+    httpd = socketserver.TCPServer(("", port), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
 def get_search_word(text):
     words = re.findall(r"[a-zA-Z]+", text.lower())
@@ -66,8 +73,8 @@ def make_video(folder, clip_files, voice_file, out_name):
         for name in clip_files:
             f.write(f"file '{os.path.abspath(name)}'\n")
     temp = os.path.join(folder, "temp.mp4")
-    os.system(f'"{FFMPEG}" -f concat -safe 0 -i "{list_path}" -vf scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:-1:-1:color=black -c:v libx264 -preset veryfast -c:a aac "{temp}" -y')
-    os.system(f'"{FFMPEG}" -i "{temp}" -i "{voice_file}" -shortest -c:v libx264 -preset veryfast -c:a aac "{out_name}" -y')
+    os.system(f'"{FFMPEG}" -f concat -safe 0 -i "{list_path}" -vf scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:-1:-1:color=black -c:v libx264 -preset veryfast -crf 28 -an "{temp}" -y')
+    os.system(f'"{FFMPEG}" -i "{temp}" -i "{voice_file}" -shortest -c:v libx264 -preset veryfast -crf 28 -c:a aac "{out_name}" -y')
     return os.path.exists(out_name)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -102,6 +109,11 @@ async def handle_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
         os.system(f'edge-tts --file "{hindi_txt}" --write-media "{hindi_mp3}" --voice hi-IN-MadhurNeural')
         os.system(f'edge-tts --file "{english_txt}" --write-media "{english_mp3}" --voice en-US-ChristopherNeural')
 
+        if not os.path.exists(hindi_mp3) or not os.path.exists(english_mp3):
+            await update.message.reply_text("Voice banne me error aaya, fir se script bhejo.")
+            shutil.rmtree(folder, ignore_errors=True)
+            return
+
         search = get_search_word(english_script)
         clips = get_videos(search, folder)
         if not clips:
@@ -132,6 +144,7 @@ async def handle_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
         shutil.rmtree(folder, ignore_errors=True)
 
 def main():
+    keep_alive()
     app = Application.builder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_script))
