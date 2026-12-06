@@ -10,7 +10,7 @@ except:
     FFMPEG = "ffmpeg"
 
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
-PEXELS_KEY = os.environ.get("PEXELS_KEY")
+PIXABAY_KEY = os.environ.get("PIXABAY_KEY")
 
 STOPWORDS = {"what","if","you","your","when","how","why","the","a","an","is","are","was","were","this","that","ek","kya","hai","jo"}
 
@@ -24,7 +24,6 @@ def get_search_word(text):
     return "cinematic story"
 
 def safe_translate(text, src, dest):
-    # Lambi script ko tukdo me translate karo, warna Google fail hoga
     try:
         if len(text) < 4000:
             return GoogleTranslator(source=src, target=dest).translate(text)
@@ -37,14 +36,25 @@ def safe_translate(text, src, dest):
         return text
 
 def get_videos(search_word, folder):
-    headers = {"Authorization": PEXELS_KEY}
-    r = requests.get(f"https://api.pexels.com/videos/search?query={search_word}&per_page=3&orientation=portrait", headers=headers, timeout=30)
-    videos = r.json().get('videos', [])
+    params = {
+        "key": PIXABAY_KEY,
+        "q": search_word,
+        "per_page": 3,
+        "orientation": "vertical",
+        "safesearch": "true"
+    }
+    r = requests.get("https://pixabay.com/api/videos/", params=params, timeout=30)
+    videos = r.json().get('hits', [])
     files = []
     for i, v in enumerate(videos):
-        good = [f for f in v['video_files'] if f['width'] >= 720]
-        if not good: continue
-        link = good[0]['link']
+        vid = v.get('videos', {})
+        link = None
+        for quality in ['medium', 'large', 'small', 'tiny']:
+            if quality in vid:
+                link = vid[quality]['url']
+                break
+        if not link:
+            continue
         name = os.path.join(folder, f"clip{i}.mp4")
         open(name, "wb").write(requests.get(link, timeout=60).content)
         files.append(name)
@@ -68,13 +78,10 @@ async def handle_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(script) < 20:
         await update.message.reply_text("Thodi lambi script bhejo bhai, 2-3 line ki to ho.")
         return
-
-    # FIX: Har message ke liye alag folder, taaki 2 user takraye nahi
     user_id = update.effective_user.id
     msg_id = update.message.message_id
     folder = f"u{user_id}_{msg_id}_{int(time.time())}"
     os.makedirs(folder, exist_ok=True)
-
     await update.message.reply_text("Mil gayi script! ✅\nDono video bana raha hu... 1-2 min lagega.")
     try:
         is_hindi = any('\u0900' <= c <= '\u097f' for c in script)
@@ -98,7 +105,7 @@ async def handle_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
         search = get_search_word(english_script)
         clips = get_videos(search, folder)
         if not clips:
-            await update.message.reply_text("Pexels pe video nahi mili, dusri script bhejo.")
+            await update.message.reply_text("Video nahi mili, dusri script bhejo.")
             shutil.rmtree(folder, ignore_errors=True)
             return
 
@@ -120,7 +127,6 @@ async def handle_script(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await update.message.reply_text("Ho gaya! Dono mil gayi.")
         shutil.rmtree(folder, ignore_errors=True)
-
     except Exception as e:
         await update.message.reply_text(f"Error: {e}")
         shutil.rmtree(folder, ignore_errors=True)
